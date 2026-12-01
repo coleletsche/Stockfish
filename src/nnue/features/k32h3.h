@@ -26,6 +26,7 @@
 #include "../../misc.h"
 #include "../../types.h"
 #include "../nnue_common.h"
+#include "../compact_layout.h"
 
 namespace Stockfish {
 class Position;
@@ -78,16 +79,7 @@ class K32H3 {
     static int        block(const Position& pos, Color perspective);
     static BlockState block_state(const Position& pos);
 
-    // Number of features per block (22,528 piece-squares)
-    static constexpr IndexType BlockDimensions =
-      static_cast<IndexType>(SQUARE_NB / 2) * static_cast<IndexType>(PS_NB);
-
-    static constexpr IndexType block_offset(int block) {
-        return IndexType(block) * BlockDimensions;
-    }
-
-    // Number of feature dimensions (67,584 piece-squares)
-    static constexpr IndexType Dimensions = NumBlocks * BlockDimensions;
+    static constexpr IndexType Dimensions = CompactLayout::PsqRows;
 
 #define B(v) (v * PS_NB)
     // clang-format off
@@ -109,25 +101,17 @@ class K32H3 {
     using IndexList                                = ValueList<u16, MaxActiveDimensions>;
     using DiffType                                 = DirtyPiece;
 
-#if defined(USE_AVX512ICL)
-    // Compute all changed feature indices and write them to the given lists
-    static void write_indices(const std::array<Piece, SQUARE_NB>& oldPieces,
-                              const std::array<Piece, SQUARE_NB>& newPieces,
-                              Bitboard                            removedBB,
-                              Bitboard                            addedBB,
-                              Color                               perspective,
-                              Square                              ksq,
-                              IndexList&                          removed,
-                              IndexList&                          added);
-#endif
-
     // Index of a feature within its block for a given king position and another piece
     // on some square
-    static IndexType make_index(Color perspective, Square s, Piece pc, Square ksq);
+    static IndexType make_index(int block, Color perspective, Square s, Piece pc, Square ksq);
 
     // Get a list of indices for recently changed features
-    static void append_changed_indices(
-      Color perspective, Square ksq, const DiffType& diff, IndexList& removed, IndexList& added);
+    static void append_changed_indices(int             block,
+                                       Color           perspective,
+                                       Square          ksq,
+                                       const DiffType& diff,
+                                       IndexList&      removed,
+                                       IndexList&      added);
 
     // Returns whether the change stored in this DirtyPiece means that a full
     // accumulator refresh is required

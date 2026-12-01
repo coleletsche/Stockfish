@@ -356,7 +356,7 @@ sf_always_inline void prefetch_next_tile(const i8* data) {
             prefetch(data + Tiling::TileHeight + k);
 }
     #else
-[[maybe_unused]] void prefetch_next_tile(const i8*) {}
+[[maybe_unused]] void prefetch_next_tile(const i8*) { }
     #endif
 
 template<int sign>
@@ -694,7 +694,8 @@ void update_accumulator_incremental(Color                     perspective,
                                                  thrAdded, threatPpBase, pfStride);
         PairFeatureSet::append_changed_indices(perspective, ksq, dirtyPawnPairs, thrRemoved,
                                                thrAdded, threatPpBase, pfStride);
-        PSQFeatureSet::append_changed_indices(perspective, ksq, dirtyPiece, psqRemoved, psqAdded);
+        PSQFeatureSet::append_changed_indices(psqBlock, perspective, ksq, dirtyPiece, psqRemoved,
+                                              psqAdded);
     }
     else
     {
@@ -702,7 +703,8 @@ void update_accumulator_incremental(Color                     perspective,
                                                  thrRemoved, threatPpBase, pfStride);
         PairFeatureSet::append_changed_indices(perspective, ksq, dirtyPawnPairs, thrAdded,
                                                thrRemoved, threatPpBase, pfStride);
-        PSQFeatureSet::append_changed_indices(perspective, ksq, dirtyPiece, psqAdded, psqRemoved);
+        PSQFeatureSet::append_changed_indices(psqBlock, perspective, ksq, dirtyPiece, psqAdded,
+                                              psqRemoved);
     }
 
     apply_combined(perspective, featureTransformer, computed, target_state, psqAdded, psqRemoved,
@@ -736,9 +738,9 @@ void update_accumulator_incremental_both(const FeatureTransformer& featureTransf
     PairFeatureSet::append_changed_indices_both(
       white_ksq, black_ksq, target_state.dirtyPawnPairs, thr_removed[WHITE], thr_added[WHITE],
       thr_removed[BLACK], thr_added[BLACK], threat_pp_base, pf_stride);
-    PSQFeatureSet::append_changed_indices(WHITE, white_ksq, target_state.dirtyPiece,
+    PSQFeatureSet::append_changed_indices(whiteBlock, WHITE, white_ksq, target_state.dirtyPiece,
                                           psq_removed[WHITE], psq_added[WHITE]);
-    PSQFeatureSet::append_changed_indices(BLACK, black_ksq, target_state.dirtyPiece,
+    PSQFeatureSet::append_changed_indices(blackBlock, BLACK, black_ksq, target_state.dirtyPiece,
                                           psq_removed[BLACK], psq_added[BLACK]);
 
     apply_combined(WHITE, featureTransformer, computed, target_state, psq_added[WHITE],
@@ -857,7 +859,8 @@ Bitboard get_changed_pieces(const std::array<Piece, SQUARE_NB>& oldPieces,
 
 // Append the PSQ feature indices that differ between two piece arrays, given
 // the bitboards of the pieces present before and after the change.
-sf_always_inline void append_changed_psq_indices(Color                               perspective,
+sf_always_inline void append_changed_psq_indices(int                                 block,
+                                                 Color                               perspective,
                                                  Square                              ksq,
                                                  const std::array<Piece, SQUARE_NB>& oldPieces,
                                                  Bitboard                            oldBB,
@@ -869,24 +872,19 @@ sf_always_inline void append_changed_psq_indices(Color                          
     const Bitboard removedBB = changedBB & oldBB;
     const Bitboard addedBB   = changedBB & newBB;
 
-#if defined(USE_AVX512ICL)
-    PSQFeatureSet::write_indices(oldPieces, newPieces, removedBB, addedBB, perspective, ksq,
-                                 removed, added);
-#else
     Bitboard r = removedBB;
     while (r)
     {
         const Square sq = pop_lsb(r);
-        removed.push_back(PSQFeatureSet::make_index(perspective, sq, oldPieces[sq], ksq));
+        removed.push_back(PSQFeatureSet::make_index(block, perspective, sq, oldPieces[sq], ksq));
     }
 
     Bitboard a = addedBB;
     while (a)
     {
         const Square sq = pop_lsb(a);
-        added.push_back(PSQFeatureSet::make_index(perspective, sq, newPieces[sq], ksq));
+        added.push_back(PSQFeatureSet::make_index(block, perspective, sq, newPieces[sq], ksq));
     }
-#endif
 }
 
 // Updates accumulator for a king move, and also updates the accumulator cache
@@ -940,9 +938,9 @@ void update_accumulator_hybrid(Color                     perspective,
     // "Add" means add them to the entry to get the accumulator we want
     PSQFeatureSet::IndexList oldRemove, oldAdd, newRemove, newAdd;
 
-    append_changed_psq_indices(perspective, oldKsq, oldEntry.pieces, oldEntry.pieceBB,
+    append_changed_psq_indices(psqBlock, perspective, oldKsq, oldEntry.pieces, oldEntry.pieceBB,
                                previousPieces, previousPieceBB, oldRemove, oldAdd);
-    append_changed_psq_indices(perspective, newKsq, newEntry.pieces, newEntry.pieceBB,
+    append_changed_psq_indices(psqBlock, perspective, newKsq, newEntry.pieces, newEntry.pieceBB,
                                currentPieces, pos.pieces(), newRemove, newAdd);
 
     ThreatFeatureSet::IndexList thrRemoved, thrAdded;  // also contain pp indices
@@ -999,8 +997,8 @@ void update_accumulator_refresh_cache(Color                     perspective,
     const auto*              psqWeights = featureTransformer.psq_weights(psqBlock);
     PSQFeatureSet::IndexList removed, added;
 
-    append_changed_psq_indices(perspective, ksq, entry.pieces, entry.pieceBB, pos.piece_array(),
-                               pos.pieces(), removed, added);
+    append_changed_psq_indices(psqBlock, perspective, ksq, entry.pieces, entry.pieceBB,
+                               pos.piece_array(), pos.pieces(), removed, added);
 
     entry.pieceBB = pos.pieces();
     entry.pieces  = pos.piece_array();

@@ -17,6 +17,7 @@
 */
 
 #include "pp_3wide.h"
+#include "../compact_layout.h"
 
 #include <algorithm>
 #include <cassert>
@@ -36,20 +37,8 @@ static constexpr IndexType make_pawn_id(Color color, Square square) {
 }
 
 static constexpr IndexType pp_idx(IndexType a, IndexType b) {
-    const IndexType hi = std::max(a, b);
-    const IndexType lo = std::min(a, b);
-    return hi * (hi - 1) / 2 + lo + PP_3Wide::IndexBase;
+    return CompactLayout::PairIndex[a * PP_3Wide::PawnIds + b];
 }
-
-#ifdef USE_AVX512ICL
-static inline __m256i pp_idx_epi16(__m256i a, __m256i b) {
-    const __m256i hi   = _mm256_max_epu16(a, b);
-    const __m256i lo   = _mm256_min_epu16(a, b);
-    const __m256i prod = _mm256_mullo_epi16(hi, _mm256_sub_epi16(hi, _mm256_set1_epi16(1)));
-    return _mm256_add_epi16(_mm256_add_epi16(_mm256_srli_epi16(prod, 1), lo),
-                            _mm256_set1_epi16(i16(PP_3Wide::IndexBase)));
-}
-#endif
 
 sf_always_inline IndexType PP_3Wide::make_index(
   Color perspective, Color color, Square from, Square to, Color pairedColor, Square ksq) {
@@ -86,17 +75,6 @@ static void append_indices_impl(Color perspective,
     for (usize i = 0; i < N; ++i)
         orientation[i] = OrientTBL[ksq[i]] ^ u8(56 * (perspective ^ i));
 
-#ifdef USE_AVX512ICL
-    __m512i ids[N];
-    for (usize i = 0; i < N; ++i)
-    {
-        const Bitboard enemy    = (perspective ^ i) == WHITE ? pawnsB : pawnsW;
-        const __m512i  adjusted = _mm512_sub_epi8(
-          _mm512_xor_si512(AllSquares, _mm512_set1_epi8(orientation[i])), _mm512_set1_epi8(8));
-        ids[i] = _mm512_mask_add_epi8(adjusted, enemy, adjusted, _mm512_set1_epi8(48));
-    }
-#endif
-
     // Enumerate changed pawns and their partners once for all requested perspectives.
     const Bitboard unchanged = (pawnsW | pawnsB) & ~updated;
     for (Bitboard u = updated; u;)
@@ -106,24 +84,6 @@ static void append_indices_impl(Color perspective,
         if (!partners)
             continue;
 
-#ifdef USE_AVX512ICL
-        const int n = popcount(partners);
-        assert(n <= 16);
-
-        for (usize i = 0; i < N; ++i)
-        {
-            const Bitboard enemy = (perspective ^ i) == WHITE ? pawnsB : pawnsW;
-            const u16      aId   = u16(((u8(a) ^ orientation[i]) - 8) + ((enemy & a) ? 48 : 0));
-            const __m256i  pids  = _mm256_cvtepu8_epi16(
-              _mm512_castsi512_si128(_mm512_maskz_compress_epi8(partners, ids[i])));
-            const __m256i feats = pp_idx_epi16(_mm256_set1_epi16(aId), pids);
-            // Position::set material limits bound refresh lists to 232 entries:
-            // 80 + 8 * (16 - P) + 2 * P + P * (P - 1) / 2, for P <= 16 pawns.
-            // Updates have at most 96 threats + 120 pairs. Both fit in 256 entries
-            // including the 15 extra lanes written by an unmasked store.
-            _mm256_storeu_epi16(out[i]->make_space(n), feats);
-        }
-#else
         const Color aCol = (pawnsB & a) ? BLACK : WHITE;
         IndexType   aId[N];
         for (usize i = 0; i < N; ++i)
@@ -147,7 +107,6 @@ static void append_indices_impl(Color perspective,
             push(pop_lsb(pb), BLACK);
         for (Bitboard pw = pawnsW & partners; pw;)
             push(pop_lsb(pw), WHITE);
-#endif
     }
 }
 

@@ -33,7 +33,8 @@ namespace Eval {
 // for the build process (profile-build and fishtest) to work. Do not change the
 // name of the macro or the location where this macro is defined, as it is used
 // in the Makefile/Fishtest.
-#define EvalFileDefaultName "nn-cffaa7088d7d.nnue"
+#define EvalFileDefaultName "nn-377bced849e3.nnue"
+#define EvalFileSourceName "nn-cffaa7088d7d.nnue"
 
 namespace NNUE {
 class Network;

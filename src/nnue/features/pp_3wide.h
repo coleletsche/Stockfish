@@ -22,6 +22,7 @@
 #include "../../misc.h"
 #include "../../types.h"
 #include "../nnue_common.h"
+#include "../compact_layout.h"
 
 namespace Stockfish {
 class Position;
@@ -34,11 +35,11 @@ class PP_3Wide {
     static constexpr u32 HashValue = 0x5c80fa69u;
 
     static constexpr IndexType PawnIds    = COLOR_NB * 48;
-    static constexpr IndexType Dimensions = PawnIds * (PawnIds - 1) / 2;
+    static constexpr IndexType Dimensions = CompactLayout::PairRows;
 
     // Pawn pair feature indices are concatenated to threats, so this must equal ThreatFeatureSet::Dimensions;
     // see nnue_feature_transformer.h
-    static constexpr IndexType IndexBase = 59808;
+    static constexpr IndexType IndexBase = CompactLayout::ThreatRows;
     using IndexList                      = ValueList<u16, 256>;
     using DiffType                       = DirtyPawnPairs;
 

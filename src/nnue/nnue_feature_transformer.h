@@ -31,6 +31,7 @@
 #include "../types.h"
 #include "nnue_accumulator.h"
 #include "nnue_architecture.h"
+#include "compact_layout.h"
 #include "nnue_common.h"
 #include "simd.h"
 
@@ -160,7 +161,7 @@ class FeatureTransformer {
     static constexpr u32 get_hash_value() {
         return combine_hash(
                  {ThreatFeatureSet::HashValue, PairFeatureSet::HashValue, PSQFeatureSet::HashValue})
-             ^ (OutputDimensions * 2);
+             ^ (OutputDimensions * 2) ^ CompactLayout::Hash;
     }
 
     void permute_weights() {
@@ -240,7 +241,7 @@ class FeatureTransformer {
     }
 
     const WeightType* psq_weights(int block) const {
-        return &weights[usize(PSQFeatureSet::block_offset(block)) * HalfDimensions];
+        return &weights[usize(CompactLayout::PsqStart[block]) * HalfDimensions];
     }
 
     // Convert input features

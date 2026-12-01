@@ -19,6 +19,7 @@
 //Definition of input features FullThreats of NNUE evaluation function
 
 #include "full_threats.h"
+#include "../compact_layout.h"
 
 #include <array>
 #include <cstdint>
@@ -34,20 +35,13 @@
 namespace Stockfish::Eval::NNUE::Features {
 
 struct alignas(64) ThreatLUTs {
-    // [attacker][attacked][from < to]
-    std::array<std::array<std::array<u32, 2>, PIECE_NB>, PIECE_NB> lut1{};
     // [pt][from][to]
     std::array<std::array<std::array<u16, SQUARE_NB>, SQUARE_NB>, PIECE_TYPE_NB> lut2{};
 };
 
-constexpr std::array<Piece, 12> AllPieces = {
-  W_PAWN, W_KNIGHT, W_BISHOP, W_ROOK, W_QUEEN, W_KING,
-  B_PAWN, B_KNIGHT, B_BISHOP, B_ROOK, B_QUEEN, B_KING,
-};
-
 constexpr auto init_threat_luts() {
-    ThreatLUTs                     tables{};
-    std::array<u16, PIECE_TYPE_NB> offsets{};
+    ThreatLUTs tables{};
+
 
     for (PieceType pt : {PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING})
     {
@@ -66,35 +60,6 @@ constexpr auto init_threat_luts() {
             if (pt != PAWN || (from >= SQ_A2 && from <= SQ_H7))
                 offset += constexpr_popcount(above);
         }
-
-        offsets[pt] = offset;
-    }
-
-    IndexType cumulativeOffset = 0;
-    for (Piece attacker : AllPieces)
-    {
-        const PieceType attackerType          = type_of(attacker);
-        const IndexType cumulativePieceOffset = offsets[attackerType];
-        const IndexType validTargets          = numValidTargets[attacker];
-
-        for (Piece attacked : AllPieces)
-        {
-            bool      enemy        = (attacker ^ attacked) == 8;
-            PieceType attackedType = type_of(attacked);
-
-            int  map           = FullThreats::map[attackerType - 1][attackedType - 1];
-            bool semi_excluded = attackerType == attackedType && (enemy || attackerType != PAWN);
-            IndexType feature =
-              cumulativeOffset
-              + (color_of(attacked) * (validTargets / 2) + map) * cumulativePieceOffset;
-
-            bool excluded                      = map < 0;
-            tables.lut1[attacker][attacked][0] = excluded ? FullThreats::Dimensions : feature;
-            tables.lut1[attacker][attacked][1] =
-              excluded || semi_excluded ? FullThreats::Dimensions : feature;
-        }
-
-        cumulativeOffset += validTargets * cumulativePieceOffset;
     }
 
     return tables;
@@ -102,6 +67,9 @@ constexpr auto init_threat_luts() {
 
 constexpr ThreatLUTs threat_luts = init_threat_luts();
 
+static inline unsigned threat_base(unsigned pair, unsigned from, unsigned to) {
+    return CompactLayout::ThreatBase[(pair * 64 + from) * 2 + (from < to)];
+}
 // Index of a feature for a given king position and another piece on some square
 sf_always_inline IndexType FullThreats::make_index(
   Color perspective, Piece attacker, Square from, Square to, Piece attacked, Square ksq) {
@@ -113,7 +81,7 @@ sf_always_inline IndexType FullThreats::make_index(
     unsigned attacker_oriented = attacker ^ swap;
     unsigned attacked_oriented = attacked ^ swap;
 
-    return threat_luts.lut1[attacker_oriented][attacked_oriented][from_oriented < to_oriented]
+    return threat_base((attacker_oriented << 4) | attacked_oriented, from_oriented, to_oriented)
          + threat_luts.lut2[type_of(attacker)][from_oriented][to_oriented];
 }
 
@@ -180,7 +148,6 @@ void FullThreats::append_changed_indices(Color                   perspective,
                                          IndexType               prefetchStride) {
     const unsigned orient    = OrientTBL[ksq] ^ (56 * perspective);
     const unsigned pair_swap = 0x88 * perspective;
-    const auto*    lut1_flat = &threat_luts.lut1[0][0];
 
     for (const auto& dirty : diff.list)
     {
@@ -190,7 +157,7 @@ void FullThreats::append_changed_indices(Color                   perspective,
         const unsigned pair  = u8(raw >> 16);
         const auto&    plut2 = threat_luts.lut2[(pair >> 4) & 7];
 
-        const IndexType index = lut1_flat[pair ^ pair_swap][from < to] + plut2[from][to];
+        const IndexType index = threat_base(pair ^ pair_swap, from, to) + plut2[from][to];
 
         if (prefetchBase)
             prefetch<PrefetchRw::READ, PrefetchLoc::LOW>(reinterpret_cast<const void*>(
@@ -212,9 +179,8 @@ void FullThreats::append_changed_indices_both(Square                  white_ksq,
                                               IndexList&              black_added,
                                               const ThreatWeightType* prefetchBase,
                                               IndexType               prefetchStride) {
-    const unsigned w_orient  = OrientTBL[white_ksq];
-    const unsigned b_orient  = OrientTBL[black_ksq] ^ 56;
-    const auto*    lut1_flat = &threat_luts.lut1[0][0];
+    const unsigned w_orient = OrientTBL[white_ksq];
+    const unsigned b_orient = OrientTBL[black_ksq] ^ 56;
 
     for (const auto& dirty : diff.list)
     {
@@ -226,11 +192,11 @@ void FullThreats::append_changed_indices_both(Square                  white_ksq,
 
         const unsigned  w_from      = from ^ w_orient;
         const unsigned  w_to        = to ^ w_orient;
-        const IndexType white_index = lut1_flat[pair][w_from < w_to] + plut2[w_from][w_to];
+        const IndexType white_index = threat_base(pair, w_from, w_to) + plut2[w_from][w_to];
 
         const unsigned  b_from      = from ^ b_orient;
         const unsigned  b_to        = to ^ b_orient;
-        const IndexType black_index = lut1_flat[pair ^ 0x88][b_from < b_to] + plut2[b_from][b_to];
+        const IndexType black_index = threat_base(pair ^ 0x88, b_from, b_to) + plut2[b_from][b_to];
 
         if (prefetchBase)
         {

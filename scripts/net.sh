@@ -74,7 +74,13 @@ fetch_network() {
   return 1
 }
 
-fetch_network EvalFileDefaultName || exit 1
+compact_net=$(get_nnue_filename EvalFileDefaultName)
+if [ -f "$compact_net" ] && validate_network "$compact_net"; then
+    echo "Existing $compact_net validated, skipping conversion"
+else
+    fetch_network EvalFileSourceName || exit 1
+    python3 ../scripts/compact_nnue.py --network "$(get_nnue_filename EvalFileSourceName)" "$compact_net" || exit 1
+fi
 
 if [ "$1" = "0" ]; then
     DUMP_FILE=universal/network_dump.inc

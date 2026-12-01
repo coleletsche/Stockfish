@@ -1230,7 +1230,14 @@ universalclean:
 	@rm -f universal/network_dump.inc
 
 # evaluation network (nnue)
-net:
+# Slice builds see the source nnue directory through a symlink.
+layout_generator := $(realpath nnue/../../scripts/compact_nnue.py)
+nnue/compact_layout.h: $(layout_generator)
+	python3 "$(layout_generator)" --header "$@"
+
+$(OBJS): | nnue/compact_layout.h
+
+net: nnue/compact_layout.h
 	@"$(SHELL)" ../scripts/net.sh
 
 format:
@@ -1561,7 +1568,7 @@ profile-build: UOBJ_TGT := universal-object-pgo
 profile-build: $(UNIVERSAL_EXE)
 
 # Download nnue files once in src/ (reused by every sub-arch via --embed-dir).
-$(NET_SENTINEL): | $(TEMP_DIR)
+$(NET_SENTINEL): nnue/compact_layout.h evaluate.h ../scripts/net.sh | $(TEMP_DIR)
 	@cd "$(CURDIR)" && "$(SHELL)" ../scripts/net.sh $(EMBED_DIR_SUPPORTED)
 	@touch $@
 
