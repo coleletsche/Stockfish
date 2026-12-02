@@ -1,0 +1,28 @@
+name: Compact NNUE native bench
+on:
+  push:
+    branches: [bench/compact-nnue-x86-cd5d8c55]
+permissions:
+  contents: read
+jobs:
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+        arch: [x86-64-avx2, x86-64-avx512icl]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Build exact revisions and measure
+        run: bash tools/native-bench/run.sh "${{ matrix.arch }}" "$RUNNER_TEMP/results"
+      - name: Save measurements and CPU information
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: ${{ matrix.os }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/results
